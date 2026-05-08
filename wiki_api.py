@@ -24,7 +24,9 @@ def search(query, page_id=1, page_size=10, order_by="relevancy", highlight=False
         "https://wiki.yandex.ru/.gateway/root/wiki/search",
         json=payload,
         headers=YandexWikiHeaders().get_headers(),
+    
     )
+    print(r.text)
     data = r.json()
     print(f"[WIKI API]: получено {len([item for item in data["results"] if item["type"] == "page"])} статей")
     return data["results"]

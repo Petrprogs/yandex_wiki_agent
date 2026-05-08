@@ -10,7 +10,8 @@ class Embedder:
         # Проверим наличие модели в Ollama (при первом использовании)
         try:
             ollama.embeddings(model=self.model_name, prompt="test")
-        except Exception:
+        except Exception as e:
+            print(e)
             raise RuntimeError(f"Модель эмбеддингов {self.model_name} не найдена в Ollama. Загрузите: ollama pull {self.model_name}")
 
     def _get_cache_key(self, text: str) -> str:

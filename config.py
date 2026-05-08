@@ -1,11 +1,13 @@
 
 # Модели
-OLLAMA_MODEL = "qwen2.5:3b"  # генеративная модель
-EMBEDDING_MODEL = "bge-m3"  # для векторов
+#OLLAMA_MODEL = "qwen3.5:2b"  # генеративная модель
+OLLAMA_MODEL = "ministral-3:3b"
+EMBEDDING_MODEL = "qwen3-embedding:4b"  # для векторов
+STREAM = True  # потоковая передача ответов от ollama
 
 # Реранкер
 RERANKER_TYPE = "local_cross_encoder"  # 'local_cross_encoder' или 'fastapi_server'
-RERANKER_MODEL = "DiTy/cross-encoder-russian-msmarco"  # для локального варианта
+RERANKER_MODEL = "Qwen/Qwen3-Reranker-4B"  # для локального варианта
 RERANKER_SERVER_URL = "http://localhost:8001/rerank"  # для fastapi варианта
 
 # Векторное хранилище
@@ -20,7 +22,7 @@ CHUNK_OVERLAP = 50
 # Поиск
 TOP_K_WIKI = 5  # результатов от ключевого поиска
 TOP_K_VECTOR = 10  # чанков от семантического поиска
-TOP_K_FINAL = 3
+TOP_K_FINAL = 10
 
 # Агент
 MAX_ROUNDS = 5  # макс. число вызовов инструментов

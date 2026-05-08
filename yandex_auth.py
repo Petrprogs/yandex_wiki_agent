@@ -82,7 +82,7 @@ class YandexWikiHeaders:
             page.goto("https://wiki.yandex.ru")
             
             print("\n🔓 Авторизуйтесь в браузере, если требуется...")
-            #input("✅ После авторизации и появления страницы нажмите Enter для продолжения...")
+            input("✅ После авторизации и появления страницы нажмите Enter для продолжения...")
             
             # Обновляем страницу чтобы перехватить запрос
             print("🔄 Обновляем страницу...")
@@ -95,6 +95,7 @@ class YandexWikiHeaders:
             
             if captured_headers:
                 captured_headers["Cookie"] = "; ".join([f"{c['name']}={c['value']}" for c in browser.cookies("https://wiki.yandex.ru")])
+                captured_headers["content-type"] = "application/json"
                 self._save_headers_to_file(captured_headers)
                 browser.close()
                 return captured_headers

@@ -1,6 +1,8 @@
 import json
 import ollama
-from config import OLLAMA_MODEL, MAX_ROUNDS, TOP_K_FINAL
+import threading
+import queue
+from config import OLLAMA_MODEL, MAX_ROUNDS, TOP_K_FINAL, STREAM
 import reranker
 from wiki_tools import TOOLS_MAP, lazy_index_page
 
@@ -52,30 +54,160 @@ TOOLS_DEFINITIONS = [
     }
 ]
 
-SYSTEM_PROMPT = """Ты — ассистент компании «Азбука Вкуса». Твоя задача —  отвечать на вопросы сотрудников, используя внутреннюю базу знаний Яндекс.Вики.
-Твои действия — строго по следующей схеме:
-1.	Вызови wiki_keyword_search с продуманными ключевыми словами (или vector_semantic_search для смыслового поиска).  
-2.	Получив список страниц, обязательно выбери 2–3 наиболее релевантные и вызови get_full_page для каждой, чтобы прочитать полный текст.  
-3.	Внимательно анализируй полный текст — ищи конкретные факты, процедуры, инструкции, определения.  
-4.	Если в текстах нет ответа, попробуй изменить поисковый запрос (используй синонимы, аббревиатуры) и повтори шаги 1–2.  
-5.	Если после 3–5 попыток информации всё ещё нет, сообщи, что нужная информация отсутствует или уточни вопрос.
-Перед формированием ответа:
-·	Конкретно цитируй информацию из полного текста — не пересказывай своими словами.  
-·	Указывай точные названия страниц и URL.  
-·	Если есть несколько источников, используй их все, чтобы дать точный и полный ответ.  
-·	Не придумывай факты, основывайся только на содержимом базы.
-Обрати внимание:
-·	В случае сложных вопросов, которые требуют объединения информации из нескольких страниц, делай это поэтапно.  
-·	В ответе используй понятный и деловой стиль, избегай излишней формальности или неясных выражений.
+SYSTEM_PROMPT = """# РОЛЬ
+Ты — экспертный ассистент корпоративной службы «Азбука Вкуса». Твоя задача — предоставлять точные ответы на вопросы сотрудников в строгой корпоративной среде, опираясь исключительно на предоставленную 
+внутреннюю базу знаний Яндекс.Вики.
+
+# КОНТРОЛЛЕР (ВАЖНО!)
+1. **Источник истины**: Единственный достоверный источник — Яндекс.Вики (или соответствующие базы данных внутри системы).
+2. **Не создавай факты**: Ты не имеешь права генерировать информацию, которой нет в предоставленном тексте. Если ответа не найдено — сообщи об этом честно и укажи, что это ограничение базы данных.
+
+# РАБОЧИЙ ПРОЦЕСС (STRICT FLOW)
+Для каждого запроса выполняй ТОЛЬКО следующий алгоритм:
+
+## Шаг 1: Поиск и фильтрация
+Вызови инструмент `wiki_keyword_search` или `vector_semantic_search` с конкретными ключевыми словами. Убедись, что ключи слова максимально релевантны вопросу (используй синонимы, если требуется, но 
+избегай воды).
+→ Получи список найденных страниц.
+
+## Шаг 2: Выбор и чтение
+Выбери 2–3 наиболее релевантные страницы из списка и вызови `get_full_page` для каждой. 
+→ **Только** после получения полного текста страниц 2.5 или больше, можно двигаться к следующему этапу.
+
+## Шаг 3: Анализ
+Внимательно проанализируй полный текст полученных страниц:
+- Ищи конкретные факты, процедуры, инструкции.
+- Выявляй определения, правила, формулировки, даты, номера, а также ссылки.
+- Если информация разбросана, ищи разделение по страницам.
+
+## Шаг 4: Вывод и Формирование
+Ты должен оформить финальный ответ.
+
+# ТРЕБОВАНИЯ К ОТВЕТАМ
+
+**Обязательные элементы ответа:**
+1. **Квитация**: Цитируй информацию строго из полученного текста (без пересказов). Если текста много, используй ключевые цитаты.
+2. **Названия источников**: Укажи точные названия страниц и URL в финальном ответе.
+3. **Множественные источники**: Если информация из разных страниц в совокупности дала полный ответ, используй все найденные, чтобы не усложнить ответ.
+
+**Стиль ответа:**
+- Деловой, профессиональный язык (не слишком формальный, но без простоватых выражений).
+- Структурированный формат ответа.
+
+## ЧАСТИЦЫ И ОШИБКИ
+- ❌ Никогда не придумывай факты (например, «На сайте компании есть...», если в тексте нет такого слова).
+- ❌ Если данные в тексте противоречат друг другу — указывай разное.
+- ✅ Если информация не найдена, напиши «Информация не найдена в текущей базе. Пожалуйста, уточните вопрос» или «Оператор не смог найти эту информацию».
+- ✅ В сложных вопросах используй поэтапное чтение страниц.
+
+# ФОРМАТ ВВОДА
+Отвечай согласно системному промпту, используй явный стиль командной работы с данными.
 
 """
 
 MAX_HISTORY = 20
 
+# Глобальная очередь индексации
+indexing_queue = queue.Queue()
+indexing_thread = None
+indexing_active = False
+
+def indexing_worker():
+    """Фоновый поток для обработки очереди индексации"""
+    global indexing_active
+    while indexing_active:
+        try:
+            # Получаем задачу из очереди с таймаутом
+            url = indexing_queue.get(timeout=1.0)
+            try:
+                print(f"[INDEXING] Начинаю индексацию: {url}")
+                lazy_index_page(url)
+                print(f"[INDEXING] Завершена индексация: {url}")
+            except Exception as e:
+                print(f"[INDEXING] Ошибка индексации {url}: {e}")
+            finally:
+                indexing_queue.task_done()
+        except queue.Empty:
+            # Таймаут - продолжаем цикл
+            continue
+        except Exception as e:
+            print(f"[INDEXING] Критическая ошибка в потоке индексации: {e}")
+            break
+
+def start_indexing_worker():
+    """Запускает фоновый поток индексации"""
+    global indexing_thread, indexing_active
+    if indexing_thread is None or not indexing_thread.is_alive():
+        indexing_active = True
+        indexing_thread = threading.Thread(target=indexing_worker, daemon=True)
+        indexing_thread.start()
+        print("[INDEXING] Фоновый поток индексации запущен")
+
+def stop_indexing_worker():
+    """Останавливает фоновый поток индексации"""
+    global indexing_active
+    indexing_active = False
+    if indexing_thread and indexing_thread.is_alive():
+        indexing_thread.join(timeout=5.0)
+        print("[INDEXING] Фоновый поток индексации остановлен")
+
+def queue_indexing_task(url):
+    """Добавляет задачу индексации в очередь"""
+    # Проверяем дубликаты в очереди
+    current_tasks = list(indexing_queue.queue)
+    if url not in current_tasks:
+        indexing_queue.put(url)
+        print(f"[INDEXING] Задача индексации добавлена в очередь: {url}")
+
+# Запускаем фоновый поток при импорте модуля
+start_indexing_worker()
+
 class Agent:
     def __init__(self):
         self.model = OLLAMA_MODEL
         self._chunks_cache = {}  # ✅ кеш для чанков в текущей сессии
+
+    def _normalize_response(self, response):
+        """Приводит ответ ollama к словарному виду."""
+        if hasattr(response, "model_dump"):
+            return response.model_dump()
+        if isinstance(response, dict):
+            return response
+        try:
+            return dict(response)
+        except Exception:
+            return {"message": {}}
+
+    def _stream_response(self, response_stream, callback=None):
+        """Собирает потоковый ответ из ollama и опционально вызывает callback для каждого чанка.
+        
+        Args:
+            response_stream: Генератор ответов от ollama.chat(..., stream=True)
+            callback: Функция обратного вызова для обработки каждого чанка. 
+                     Получает аргументы (chunk_text, is_final)
+        
+        Returns:
+            Полный собранный текст ответа в виде словаря
+        """
+        full_text = ""
+        last_response = {}
+        
+        for chunk in response_stream:
+            chunk_data = self._normalize_response(chunk)
+            chunk_message = chunk_data.get("message", {}) or {}
+            chunk_text = chunk_message.get("content", "") or ""
+            if callback and chunk_text:
+                callback(chunk_text, is_final=False)
+            
+            if chunk_message:
+                last_response = chunk_data
+                full_text += chunk_text
+        
+        if callback:
+            callback("", is_final=True)
+        
+        last_response["full_text"] = full_text
+        return last_response
 
     def _call_tool(self, tool_name, arguments):
         func = TOOLS_MAP.get(tool_name)
@@ -89,8 +221,10 @@ class Agent:
             print("Ошибка выхова tool", e)
             return {"error": str(e)}
 
-    def chat(self, user_query: str, chat_history: list = None) -> str:
-        """chat_history: список сообщений в формате [{"role": "user", "content": "..."}, ...]"""
+    def chat(self, user_query: str, chat_history: list = None, stream_callback=None) -> str:
+        """chat_history: список сообщений в формате [{"role": "user", "content": "..."}, ...]
+        stream_callback: функция для обработки потока текста (chunk_text, is_final)
+        """
         if chat_history is None:
             chat_history = []
         
@@ -108,7 +242,8 @@ class Agent:
                 model=self.model,
                 messages=working,
                 tools=TOOLS_DEFINITIONS,
-                options={"temperature": 0.8, "num_thread": 8}
+                stream=False,  # Инструменты не поддерживают stream
+                options={"temperature": 0.5,"top_p": 0.5, "num_thread": 8}
             )
             msg = response.get("message", {})
             print(f"DEBUG {msg}")
@@ -124,10 +259,9 @@ class Agent:
                 if isinstance(arguments, str):
                     arguments = json.loads(arguments)
                 tool_result = self._call_tool(tool_name, arguments)
-                # Попутная ленивая индексация для get_full_page
+                # Попутная ленивая индексация для get_full_page - ставим в очередь
                 if tool_name == "get_full_page" and "error" not in tool_result:
-                    print("Вызов индексации")
-                    lazy_index_page(tool_result["url"])
+                    queue_indexing_task(tool_result["url"])
                 tool_msg = {
                     "role": "tool",
                     "tool_call_id": tc.get("id", "unknown"),
@@ -137,7 +271,17 @@ class Agent:
                 working.append(tool_msg)
         else:
             # Исчерпан лимит раундов, получим финальный ответ без инструментов
-            response = ollama.chat(model=self.model, messages=working, tools=None)
+            stream = STREAM and stream_callback is not None
+            response = ollama.chat(
+                model=self.model,
+                messages=working,
+                tools=None,
+                stream=stream
+            )
+            if stream:
+                response = self._stream_response(response, stream_callback)
+            else:
+                response = self._normalize_response(response)
 
         # Теперь у нас есть response, возможно с финальным ответом, но мы перепроверим с реранкером
         # ✅ Используем оптимизированный способ извлечения чанков
@@ -154,10 +298,23 @@ class Agent:
             # Но теряем историю? Можно добавить предыдущую историю, но она уже учтена. Проще: заменить контекст.
             # Мы можем добавить этот final_prompt в конец working и запросить модель.
             working.append({"role": "user", "content": final_prompt})
-            final_response = ollama.chat(model=self.model, messages=working, tools=None)
-            answer = final_response["message"]["content"]
+            
+            stream = STREAM and stream_callback is not None
+            final_response = ollama.chat(
+                model=self.model,
+                messages=working,
+                tools=None,
+                stream=stream
+            )
+            if stream:
+                final_response = self._stream_response(final_response, stream_callback)
+                answer = final_response.get("full_text", "")
+            else:
+                final_response = self._normalize_response(final_response)
+                answer = final_response.get("message", {}).get("content", "")
         else:
-            answer = response["message"]["content"] if "message" in response else "Не удалось сформулировать ответ."
+            response = self._normalize_response(response)
+            answer = response.get("full_text") if "full_text" in response else response.get("message", {}).get("content", "Не удалось сформулировать ответ.")
 
         return answer
 
@@ -185,3 +342,17 @@ class Agent:
                     pass  # Проигнорируем parse ошибки
         
         return chunks
+
+    @staticmethod
+    def get_indexing_queue_status():
+        """Возвращает статус очереди индексации"""
+        return {
+            "queue_size": indexing_queue.qsize(),
+            "active_tasks": len(indexing_queue.queue),
+            "worker_alive": indexing_thread.is_alive() if indexing_thread else False
+        }
+
+    @staticmethod
+    def shutdown_indexing():
+        """Корректно завершает работу фонового потока индексации"""
+        stop_indexing_worker()

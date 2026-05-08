@@ -1,7 +1,7 @@
-import json
 import base64
 import re
 import time
+import traceback
 from index_wiki import chunk_text
 import wiki_api
 from config import TOP_K_WIKI, TOP_K_VECTOR
@@ -29,6 +29,7 @@ def wiki_keyword_search(query: str, top_k: int = TOP_K_WIKI):
     try:
         raw_results = wiki_api.search(query, page_size=top_k)
     except Exception as e:
+        print(traceback.format_exc())
         return {"error": f"Ошибка поиска в вики: {e}"}
 
     formatted = []
