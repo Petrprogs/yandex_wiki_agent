@@ -5,3 +5,4 @@ embeddings
 chroma_db
 __pycache__
 yandex_wiki_profile
+.vscode
