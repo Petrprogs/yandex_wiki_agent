@@ -295,7 +295,7 @@ def _split_tabs(content):
 
 _STRUCT_RE = re.compile(
     r"{%\s*(?:if|else|elsif|endif|for|endfor)\b[^%]*%}"
-    r"|{%\s*include\b[^%]*%}",
+    r"|{%\s*(?:include|toc)\b[^%]*%}",
     re.DOTALL,
 )
 
@@ -330,6 +330,9 @@ def _strip_code_fence_options(text: str) -> str:
 def _convert_media(text: str) -> str:
     # Drop trailing attribute blocks on images: {width=... height=...}{inline=...}
     text = re.sub(r"(!\[[^\]]*\]\([^)]*\))\s*\{[^}]*\}", r"\1", text)
+    # Remove legacy size suffixes written inside the image URL, e.g.
+    # "…mindmap4.jpg =x700" or "…image.png =700x500" (see media.md).
+    text = re.sub(_IMG_SIZE_RE, _strip_img_size, text)
     # Video embeds: @[host](url) or @[](url) -> markdown link.
     text = re.sub(r"@\[([^\]]*)\]\(([^)\s]+)\)", _video_repl, text)
     # File embeds: {% file src="..." name="..." %} -> [name](src).
@@ -339,6 +342,13 @@ def _convert_media(text: str) -> str:
         text,
     )
     return text
+
+
+_IMG_SIZE_RE = re.compile(r"(!\[[^\]]*\]\()([^)]*?)(\s+=\s*(?:[0-9]+(?:x[0-9]+)?|x[0-9]+))\s*(\")?(\))")
+
+
+def _strip_img_size(m):
+    return m.group(1) + m.group(2) + (m.group(4) or "") + m.group(5)
 
 
 def _video_repl(m):

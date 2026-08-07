@@ -32,10 +32,20 @@ def init_auth():
 
 
 # Tool implementations (synchronous wrappers)
-def search_wiki(query: str, page_size: int = 10) -> List[Dict[str, Any]]:
+def search_wiki(
+    query: str,
+    page_size: int = 10,
+    order_by: str = "relevancy",
+    cluster: str | None = None,
+) -> List[Dict[str, Any]]:
     """Call the original search function and return results."""
     results = search(
-        query, page_id=1, page_size=page_size, order_by="relevancy", highlight=False
+        query,
+        page_id=1,
+        page_size=page_size,
+        order_by=order_by,
+        highlight=False,
+        cluster=cluster,
     )
     pages = [item for item in results if item.get("type") == "page"]
     logger.info(f"Search for '{query}' returned {len(pages)} pages.")
@@ -63,7 +73,9 @@ async def main():
         return [
             types.Tool(
                 name="search_wiki",
-                description="Search Yandex Wiki for articles matching a query. Returns a list of pages with metadata.",
+                description="Search Yandex Wiki for articles matching a query. Returns a list of pages with metadata. "
+                "Use cluster to scope the search to a specific page subtree (a page slug/path), and order_by "
+                "'modified_date' to prefer recently updated documents.",
                 inputSchema={
                     "type": "object",
                     "properties": {
@@ -75,6 +87,16 @@ async def main():
                             "type": "integer",
                             "description": "Number of results to return (max 50, default 10)",
                             "default": 10,
+                        },
+                        "order_by": {
+                            "type": "string",
+                            "description": "Sort order: 'relevancy' (default), 'modified_date', or 'creation_date'",
+                            "enum": ["relevancy", "modified_date", "creation_date"],
+                            "default": "relevancy",
+                        },
+                        "cluster": {
+                            "type": "string",
+                            "description": "Optional slug/path of a parent page (cluster) to restrict the search to its subtree",
                         },
                     },
                     "required": ["query"],
@@ -160,10 +182,12 @@ async def main():
                 if not query:
                     raise ValueError("Missing 'query' argument")
                 page_size = arguments.get("page_size", 10)
+                order_by = arguments.get("order_by", "relevancy")
+                cluster = arguments.get("cluster")
 
                 loop = asyncio.get_event_loop()
                 results = await loop.run_in_executor(
-                    None, search_wiki, query, page_size
+                    None, search_wiki, query, page_size, order_by, cluster
                 )
                 print(results)
                 return [
