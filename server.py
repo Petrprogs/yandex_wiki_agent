@@ -44,7 +44,7 @@ def search_wiki(
         page_id=1,
         page_size=page_size,
         order_by=order_by,
-        highlight=False,
+        highlight=True,
         cluster=cluster,
     )
     pages = [item for item in results if item.get("type") == "page"]
