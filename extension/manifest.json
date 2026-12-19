@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Yandex Wiki Agent Bridge",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Мост для yandex_wiki_agent: поиск и страницы Yandex Wiki через реальный браузер пользователя (живая сессия, без отдельного окна Playwright)",
   "permissions": [
     "tabs",

@@ -1,16 +1,20 @@
 import json
 import os
 import logging
+from pathlib import Path
+
 import requests
 from playwright.sync_api import sync_playwright
 
 logger = logging.getLogger(__name__)
 
+BASE_DIR = Path(__file__).resolve().parent
+
 
 class YandexWikiHeaders:
-    def __init__(self, user_data_dir="/mnt/sda2/Work/Projects/yandex_wiki_agent/yandex_wiki_profile", headers_file="/mnt/sda2/Work/Projects/yandex_wiki_agent/yandex_headers.json"):
-        self.user_data_dir = user_data_dir
-        self.headers_file = headers_file
+    def __init__(self, user_data_dir=None, headers_file=None):
+        self.user_data_dir = str(user_data_dir or BASE_DIR / "yandex_wiki_profile")
+        self.headers_file = str(headers_file or BASE_DIR / "yandex_headers.json")
         self.headers = None
 
     def _load_headers_from_file(self):
@@ -90,8 +94,8 @@ class YandexWikiHeaders:
                         print("Выбран первый аккаунт списка")
                         accounts[0].click()
                         page.wait_for_timeout(1000)
-                    if "av.ru" in page.url:
-                        print("Требуется вход через av.ru. Ожидание 30сек")
+                    if "/adfs/" in page.url or "adfs." in page.url:
+                        print("Требуется вход через корпоративный IdP (ADFS). Ожидание 30сек")
                         page.wait_for_timeout(30000)
 
             logger.info("Обновляем страницу...")
@@ -140,7 +144,7 @@ class YandexWikiHeaders:
 def main():
     logging.basicConfig(level=logging.INFO)
     yandex_headers = YandexWikiHeaders()
-    headers = yandex_headers.get_headers(interactive=True)
+    headers = yandex_headers.get_headers()
     if headers:
         print(json.dumps(headers, indent=2, ensure_ascii=False))
 

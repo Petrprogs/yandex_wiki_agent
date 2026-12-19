@@ -125,8 +125,9 @@ function isAuthUrl(u) {
     return (
       h === "auth.cloud.yandex.ru" ||
       h === "passport.yandex.ru" ||
-      h === "adfs.av.ru" ||
-      h.endsWith(".av.ru") ||
+      h.startsWith("adfs.") ||
+      h.includes(".adfs.") ||
+      url.pathname.includes("/adfs/") ||
       url.pathname.includes("showcaptcha") ||
       url.pathname.startsWith("/auth") ||
       url.pathname.startsWith("/login")

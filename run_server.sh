@@ -1,8 +1,8 @@
 #!/bin/bash
-cd /mnt/sda2/Work/Projects/yandex_wiki_agent
+cd "$(dirname "$0")"
 
-# Указываем путь к папке .cache внутри вашего проекта или домашней папки
-export PLAYWRIGHT_BROWSERS_PATH="/home/peter/.cache/ms-playwright"
+# Playwright browsers cache (override with PLAYWRIGHT_BROWSERS_PATH if needed)
+export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
 
 source venv/bin/activate
 exec python server.py
