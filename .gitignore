@@ -6,3 +6,8 @@ chroma_db
 __pycache__
 yandex_wiki_profile
 .vscode
+docs/
+dist/
+*.xpi
+amo.env
+.env*
