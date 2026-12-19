@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import os
 from typing import Any, Dict, List
 
 from mcp.server import Server, NotificationOptions
@@ -12,6 +13,7 @@ import mcp.types as types
 # Import your existing modules
 from wiki_api import search, fetch_page, parse_headings, get_section_by_title
 from yandex_auth import YandexWikiHeaders
+from wiki_worker import WikiBridge, bridge_from_env, get_bridge, set_bridge
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -22,13 +24,39 @@ headers = None
 
 
 def init_auth():
-    """Initialize YandexWikiHeaders and fetch valid headers."""
+    """Initialize YandexWikiHeaders and fetch valid headers (playwright transport)."""
     global headers
     yandex_headers = YandexWikiHeaders()
     headers = yandex_headers.get_headers()
     if not headers:
         raise RuntimeError("Failed to obtain Yandex Wiki headers.")
     logger.info("Authentication headers obtained successfully.")
+
+
+def transport_mode() -> str:
+    return os.getenv("WIKI_TRANSPORT", "worker").lower()
+
+
+async def start_transport():
+    """Start the selected transport.
+
+    worker (default): localhost WebSocket bridge for the browser extension —
+    no browser window, no captured headers; the user's own logged-in browser
+    session does the requests. playwright: legacy captured-headers path.
+    """
+    if transport_mode() == "worker":
+        bridge = bridge_from_env()
+        set_bridge(bridge)
+        try:
+            await bridge.start()
+        except Exception as e:
+            # Keep the MCP server alive: tools will report the bridge error
+            # instead of the whole server failing to start.
+            logger.error(f"Worker bridge failed to start: {e}")
+        return bridge
+    loop = asyncio.get_event_loop()
+    await loop.run_in_executor(None, init_auth)
+    return None
 
 
 # Tool implementations (synchronous wrappers)
@@ -61,9 +89,7 @@ def fetch_wiki_page(url: str) -> str:
 
 # MCP server setup
 async def main():
-    # Run authentication in a thread to avoid blocking the event loop
-    loop = asyncio.get_event_loop()
-    await loop.run_in_executor(None, init_auth)
+    bridge = await start_transport()
 
     # Create the MCP server
     server = Server("yandex-wiki-mcp")
@@ -75,7 +101,8 @@ async def main():
                 name="search_wiki",
                 description="Search Yandex Wiki for articles matching a query. Returns a list of pages with metadata. "
                 "Use cluster to scope the search to a specific page subtree (a page slug/path), and order_by "
-                "'modified_date' to prefer recently updated documents.",
+                "'modified_date' to prefer recently updated documents. "
+                "Requires the browser-extension worker (or WIKI_TRANSPORT=playwright).",
                 inputSchema={
                     "type": "object",
                     "properties": {
@@ -151,6 +178,16 @@ async def main():
                 },
             ),
             types.Tool(
+                name="wiki_worker_status",
+                description="Check the browser-extension worker connection and current transport. "
+                "Call this when wiki tools fail with 'extension not connected' to diagnose whether "
+                "the browser/extension is online before retrying.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {},
+                },
+            ),
+            types.Tool(
                 name="get_page_section",
                 description="Retrieve a specific section of a wiki page by its heading title. Returns the content of that section (including subsections) until the next heading of the same or higher level. Use this to get only relevant parts of a long page.",
                 inputSchema={
@@ -189,7 +226,6 @@ async def main():
                 results = await loop.run_in_executor(
                     None, search_wiki, query, page_size, order_by, cluster
                 )
-                print(results)
                 return [
                     types.TextContent(
                         type="text",
@@ -210,9 +246,10 @@ async def main():
                 url = arguments["url"]
                 query = arguments["query"]
                 context = arguments.get("context_lines", 2)
-                # Можно закэшировать загруженную страницу, чтобы не качать дважды
-                # здесь для простоты вызываем fetch_page каждый раз
-                body = fetch_page(url)
+                # В executor: иначе блокируем event loop (а в worker-режиме
+                # call_sync ещё и ждёт тот же loop — был бы дедлок).
+                loop = asyncio.get_event_loop()
+                body = await loop.run_in_executor(None, fetch_page, url)
                 lines = body.splitlines()
                 result = []
                 for i, line in enumerate(lines):
@@ -259,6 +296,18 @@ async def main():
                     ]
                 return [types.TextContent(type="text", text=section)]
 
+            elif name == "wiki_worker_status":
+                if transport_mode() == "worker":
+                    status = get_bridge().status()
+                else:
+                    status = {"transport": "playwright", "connected": headers is not None}
+                return [
+                    types.TextContent(
+                        type="text",
+                        text=json.dumps(status, ensure_ascii=False),
+                    )
+                ]
+
             else:
                 raise ValueError(f"Unknown tool: {name}")
 
@@ -267,19 +316,23 @@ async def main():
             return [types.TextContent(type="text", text=f"Error: {str(e)}")]
 
     # Run the server using stdio transport
-    async with mcp.server.stdio.stdio_server() as (read_stream, write_stream):
-        await server.run(
-            read_stream,
-            write_stream,
-            InitializationOptions(
-                server_name="yandex-wiki-mcp",
-                server_version="0.1.0",
-                capabilities=server.get_capabilities(
-                    notification_options=NotificationOptions(),
-                    experimental_capabilities={},
+    try:
+        async with mcp.server.stdio.stdio_server() as (read_stream, write_stream):
+            await server.run(
+                read_stream,
+                write_stream,
+                InitializationOptions(
+                    server_name="yandex-wiki-mcp",
+                    server_version="0.2.0",
+                    capabilities=server.get_capabilities(
+                        notification_options=NotificationOptions(),
+                        experimental_capabilities={},
+                    ),
                 ),
-            ),
-        )
+            )
+    finally:
+        if bridge is not None:
+            await bridge.stop()
 
 
 if __name__ == "__main__":

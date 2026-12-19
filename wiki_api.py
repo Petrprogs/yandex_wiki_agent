@@ -10,11 +10,18 @@ from html_to_markdown import convert
 
 from yandex_auth import YandexWikiHeaders
 from yfm_converter import convert_yfm_to_gfm
+from wiki_worker import get_bridge
 
 # Настройте логгер для этого модуля
 logger = logging.getLogger(__name__)
 
 DEBUG_MODE = os.getenv("DEBUG_MODE", "false").lower() == "true"
+
+# Транспорт: "worker" — запросы выполняет браузерное расширение в живом
+# браузере пользователя (см. wiki_worker.py / extension/); "playwright" —
+# прежний путь через захваченные заголовки + curl_cffi.
+def _transport() -> str:
+    return os.getenv("WIKI_TRANSPORT", "worker").lower()
 
 VALID_ORDER_BY = ("relevancy", "modified_date", "creation_date")
 
@@ -42,23 +49,28 @@ def search(
         "highlight": highlight,
         "filters": filters,
     }
-    r = curl_cffi.post(
-        "https://wiki.yandex.ru/.gateway/root/wiki/search",
-        json=payload,
-        headers=YandexWikiHeaders().get_headers(),
-    )
-    # Не выводим в stdout, только в лог (stderr) при необходимости
-    logger.debug(r.text)   # можно убрать, если не нужно
-    data = r.json()
-    pages = [item for item in data["results"] if item.get("type") == "page"]
+    if _transport() == "worker":
+        data = get_bridge().call_sync("wiki_search", payload)
+    else:
+        r = curl_cffi.post(
+            "https://wiki.yandex.ru/.gateway/root/wiki/search",
+            json=payload,
+            headers=YandexWikiHeaders().get_headers(),
+        )
+        # Не выводим в stdout, только в лог (stderr) при необходимости
+        logger.debug(r.text)   # можно убрать, если не нужно
+        data = r.json()
+    results_raw = data.get("results") if isinstance(data, dict) else None
+    if results_raw is None:
+        raise RuntimeError(f"Gateway не вернул results: {str(data)[:300]}")
+    pages = [item for item in results_raw if item.get("type") == "page"]
     logger.info(f"Получено {len(pages)} статей")
     for d in pages:
         if "body" in d:
             d.pop("body")
     return pages
 
-def fetch_page(url) -> str:
-    logger.info(f"Fetching {url}")
+def _absolute_url(url) -> str:
     if url.startswith("/"):
         url = "https://wiki.yandex.ru" + url
     elif url.startswith("homepage"):
@@ -67,6 +79,21 @@ def fetch_page(url) -> str:
         logger.info("File detected, skip")
         url = url.split("/.files")[0]
         logger.info(f"Splitted url to {url}")
+    return url
+
+
+def fetch_page(url) -> str:
+    logger.info(f"Fetching {url}")
+    url = _absolute_url(url)
+
+    if _transport() == "worker":
+        # Расширение само открывает страницу в фоновой вкладке и возвращает
+        # title/content из window.__DATA__ — заголовки/куки трогать не нужно.
+        data = get_bridge().call_sync("wiki_fetch_page", {"url": url}) or {}
+        md = convert_yfm_to_gfm(data.get("content") or "")
+        if not md.strip():
+            raise RuntimeError(f"Пустое содержимое страницы {url} (расширение не нашло контент)")
+        return _prepend_title(md, data.get("title") or "")
 
     r = curl_cffi.get(
         url,

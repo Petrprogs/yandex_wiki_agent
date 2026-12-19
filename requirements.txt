@@ -4,3 +4,4 @@ beautifulsoup4
 html-to-markdown
 playwright
 requests
+websockets

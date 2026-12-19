@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        width: 300px;
+        margin: 0;
+        padding: 14px;
+        font-family: system-ui, -apple-system, sans-serif;
+        font-size: 13px;
+        color: #1a1a1a;
+        background: #fff;
+      }
+      h1 {
+        margin: 0 0 12px;
+        font-size: 15px;
+        font-weight: 600;
+      }
+      h2 {
+        margin: 16px 0 8px;
+        font-size: 12px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: #888;
+      }
+      label {
+        display: block;
+        margin-bottom: 4px;
+        color: #555;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      input[type="text"],
+      input[type="password"] {
+        flex: 1;
+        width: 100%;
+        padding: 7px 8px;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+        font-size: 13px;
+      }
+      button {
+        padding: 7px 12px;
+        border: none;
+        border-radius: 6px;
+        background: #2f6fed;
+        color: #fff;
+        font-size: 13px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      .toggle {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      .toggle input {
+        margin: 0;
+      }
+      .status {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding-top: 10px;
+        border-top: 1px solid #eee;
+      }
+      .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: #bbb;
+        flex: 0 0 auto;
+      }
+      .dot.ok {
+        background: #2ecc71;
+      }
+      .dot.bad {
+        background: #e74c3c;
+      }
+      .dot.pending {
+        background: #f1c40f;
+      }
+      .hint {
+        margin-top: 10px;
+        font-size: 11px;
+        color: #888;
+        line-height: 1.4;
+      }
+      .err {
+        color: #d33;
+        font-size: 12px;
+        margin-top: 6px;
+      }
+      a {
+        color: #2f6fed;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Yandex Wiki Agent Bridge <span id="ver" style="font-weight:400;color:#888;font-size:12px"></span></h1>
+
+    <h2>Воркер вики-агента</h2>
+    <div class="toggle">
+      <input type="checkbox" id="enabled" />
+      <label for="enabled" style="margin: 0">Подключиться к MCP-серверу</label>
+    </div>
+    <label for="serverUrl">Адрес моста</label>
+    <input type="text" id="serverUrl" placeholder="ws://127.0.0.1:28766/ws/worker" />
+    <label for="token" style="margin-top: 8px">Токен воркера (если задан WIKI_WORKER_TOKEN на сервере)</label>
+    <input type="password" id="token" placeholder="необязательно" autocomplete="off" />
+    <div class="row" style="margin-top: 10px">
+      <button id="saveWorker" style="flex: 1">Сохранить и подключить</button>
+    </div>
+    <div id="workerError" class="err" hidden></div>
+
+    <div class="status">
+      <span class="dot" id="wkrDot"></span>
+      <span id="wkrStatusText">воркер: —</span>
+    </div>
+
+    <div class="hint">
+      Войдите в <a href="https://wiki.yandex.ru/" target="_blank" rel="noopener">Yandex Wiki</a>
+      в этом браузере один раз — дальше агент работает через вашу сессию, отдельное
+      окно браузера не открывается. Адрес по умолчанию:
+      <code>ws://127.0.0.1:28766/ws/worker</code>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>

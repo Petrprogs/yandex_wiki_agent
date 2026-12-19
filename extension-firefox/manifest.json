@@ -1,0 +1,37 @@
+{
+  "manifest_version": 2,
+  "name": "Yandex Wiki Agent Bridge",
+  "version": "0.1.3",
+  "description": "Мост для yandex_wiki_agent: поиск и страницы Yandex Wiki через реальный браузер пользователя (живая сессия, без отдельного окна Playwright)",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "yandex-wiki-bridge@local",
+      "strict_min_version": "115.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    }
+  },
+  "permissions": [
+    "tabs",
+    "storage",
+    "scripting",
+    "webRequest",
+    "webRequestBlocking",
+    "https://wiki.yandex.ru/*",
+    "*://127.0.0.1/*",
+    "*://localhost/*"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ],
+    "persistent": true
+  },
+  "browser_action": {
+    "default_title": "Yandex Wiki Agent Bridge",
+    "default_popup": "popup.html"
+  }
+}

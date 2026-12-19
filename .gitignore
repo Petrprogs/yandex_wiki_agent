@@ -10,4 +10,4 @@ docs/
 dist/
 *.xpi
 amo.env
-.env*
+.env**.zip
