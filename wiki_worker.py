@@ -34,8 +34,8 @@ HEARTBEAT_DROP_S = 90
 
 OFFLINE_MSG = (
     "Расширение-воркер Yandex Wiki не подключено. Откройте браузер с расширением "
-    "«Yandex Wiki Agent Bridge» (chrome://extensions → включить воркер в попапе "
-    "расширения) или задайте WIKI_TRANSPORT=playwright для режима без браузера."
+    "«Yandex Wiki Agent Bridge» (chrome://extensions или about:debugging → включить "
+    "воркер в попапе расширения) и проверьте статус инструментом wiki_worker_status."
 )
 AUTH_MSG = (
     "Сессия Yandex Wiki истекла или требуется вход. Вкладка с wiki.yandex.ru "

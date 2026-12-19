@@ -11,5 +11,5 @@ rm -f dist/yandex-wiki-agent-chrome.zip dist/yandex-wiki-agent-firefox.zip
 
 echo "built:"
 ls -lh dist/
-unzip -l dist/yandex-wiki-agent-chrome.zip | head -5
-unzip -l dist/yandex-wiki-agent-firefox.zip | head -5
+unzip -l dist/yandex-wiki-agent-chrome.zip | head -5 || true
+unzip -l dist/yandex-wiki-agent-firefox.zip | head -5 || true

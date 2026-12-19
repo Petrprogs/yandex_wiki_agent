@@ -1,27 +1,16 @@
-import json
-import os
 import re
 import logging
 from typing import Dict, List, Optional
 
-import curl_cffi
-from bs4 import BeautifulSoup
-from html_to_markdown import convert
-
-from yandex_auth import YandexWikiHeaders
 from yfm_converter import convert_yfm_to_gfm
 from wiki_worker import get_bridge
 
 # Настройте логгер для этого модуля
 logger = logging.getLogger(__name__)
 
-DEBUG_MODE = os.getenv("DEBUG_MODE", "false").lower() == "true"
-
-# Транспорт: "worker" — запросы выполняет браузерное расширение в живом
-# браузере пользователя (см. wiki_worker.py / extension/); "playwright" —
-# прежний путь через захваченные заголовки + curl_cffi.
-def _transport() -> str:
-    return os.getenv("WIKI_TRANSPORT", "worker").lower()
+# Единственный транспорт: запросы выполняет браузерное расширение в живом
+# браузере пользователя (см. wiki_worker.py / extension/). Сервер только
+# форвардит вызовы воркеру по localhost WebSocket.
 
 VALID_ORDER_BY = ("relevancy", "modified_date", "creation_date")
 
@@ -49,17 +38,7 @@ def search(
         "highlight": highlight,
         "filters": filters,
     }
-    if _transport() == "worker":
-        data = get_bridge().call_sync("wiki_search", payload)
-    else:
-        r = curl_cffi.post(
-            "https://wiki.yandex.ru/.gateway/root/wiki/search",
-            json=payload,
-            headers=YandexWikiHeaders().get_headers(),
-        )
-        # Не выводим в stdout, только в лог (stderr) при необходимости
-        logger.debug(r.text)   # можно убрать, если не нужно
-        data = r.json()
+    data = get_bridge().call_sync("wiki_search", payload)
     results_raw = data.get("results") if isinstance(data, dict) else None
     if results_raw is None:
         raise RuntimeError(f"Gateway не вернул results: {str(data)[:300]}")
@@ -86,44 +65,13 @@ def fetch_page(url) -> str:
     logger.info(f"Fetching {url}")
     url = _absolute_url(url)
 
-    if _transport() == "worker":
-        # Расширение само открывает страницу в фоновой вкладке и возвращает
-        # title/content из window.__DATA__ — заголовки/куки трогать не нужно.
-        data = get_bridge().call_sync("wiki_fetch_page", {"url": url}) or {}
-        md = convert_yfm_to_gfm(data.get("content") or "")
-        if not md.strip():
-            raise RuntimeError(f"Пустое содержимое страницы {url} (расширение не нашло контент)")
-        return _prepend_title(md, data.get("title") or "")
-
-    r = curl_cffi.get(
-        url,
-        headers=YandexWikiHeaders().get_headers(),
-        impersonate="chrome",
-        allow_redirects=True
-    )
-    soup = BeautifulSoup(r.text)
-
-    if DEBUG_MODE:
-        open("html", "w").write(r.text)
-
-    script = soup.select('script:-soup-contains("window.__DATA__")')
-
-    if script:
-        logger.info("Article loaded from wiki")
-        cleaned_json = script[-1].text.replace("window.__DATA__ = ", "")[:-1]
-        script_json = json.loads(cleaned_json)
-
-        if DEBUG_MODE:
-            open("temp.json", "w").write(json.dumps(script_json, indent=4))
-
-        current_page = script_json["preloadedState"]["pages"]["current"]
-        entity = script_json["preloadedState"]["pages"]["entities"][current_page]
-        page_title = entity.get("title", "").strip()
-        md = entity.get("content") or ""
-        md = convert_yfm_to_gfm(md)
-        return _prepend_title(md, page_title)
-
-    return ""
+    # Расширение само открывает страницу в фоновой вкладке и возвращает
+    # title/content из window.__DATA__ — заголовки/куки трогать не нужно.
+    data = get_bridge().call_sync("wiki_fetch_page", {"url": url}) or {}
+    md = convert_yfm_to_gfm(data.get("content") or "")
+    if not md.strip():
+        raise RuntimeError(f"Пустое содержимое страницы {url} (расширение не нашло контент)")
+    return _prepend_title(md, data.get("title") or "")
 
 
 def _prepend_title(md: str, page_title: str) -> str:

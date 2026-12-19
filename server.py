@@ -2,7 +2,6 @@
 import asyncio
 import json
 import logging
-import os
 from typing import Any, Dict, List
 
 from mcp.server import Server, NotificationOptions
@@ -12,51 +11,28 @@ import mcp.types as types
 
 # Import your existing modules
 from wiki_api import search, fetch_page, parse_headings, get_section_by_title
-from yandex_auth import YandexWikiHeaders
-from wiki_worker import WikiBridge, bridge_from_env, get_bridge, set_bridge
+from wiki_worker import bridge_from_env, get_bridge, set_bridge
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("wiki-mcp-server")
 
-# Global headers instance – we'll initialize it once when the server starts
-headers = None
 
+async def start_bridge():
+    """Start the localhost WebSocket bridge for the browser extension.
 
-def init_auth():
-    """Initialize YandexWikiHeaders and fetch valid headers (playwright transport)."""
-    global headers
-    yandex_headers = YandexWikiHeaders()
-    headers = yandex_headers.get_headers()
-    if not headers:
-        raise RuntimeError("Failed to obtain Yandex Wiki headers.")
-    logger.info("Authentication headers obtained successfully.")
-
-
-def transport_mode() -> str:
-    return os.getenv("WIKI_TRANSPORT", "worker").lower()
-
-
-async def start_transport():
-    """Start the selected transport.
-
-    worker (default): localhost WebSocket bridge for the browser extension —
-    no browser window, no captured headers; the user's own logged-in browser
-    session does the requests. playwright: legacy captured-headers path.
+    No browser window and no captured headers: the user's own logged-in
+    browser session (via the extension worker) executes wiki requests.
     """
-    if transport_mode() == "worker":
-        bridge = bridge_from_env()
-        set_bridge(bridge)
-        try:
-            await bridge.start()
-        except Exception as e:
-            # Keep the MCP server alive: tools will report the bridge error
-            # instead of the whole server failing to start.
-            logger.error(f"Worker bridge failed to start: {e}")
-        return bridge
-    loop = asyncio.get_event_loop()
-    await loop.run_in_executor(None, init_auth)
-    return None
+    bridge = bridge_from_env()
+    set_bridge(bridge)
+    try:
+        await bridge.start()
+    except Exception as e:
+        # Keep the MCP server alive: tools will report the bridge error
+        # instead of the whole server failing to start.
+        logger.error(f"Worker bridge failed to start: {e}")
+    return bridge
 
 
 # Tool implementations (synchronous wrappers)
@@ -89,7 +65,7 @@ def fetch_wiki_page(url: str) -> str:
 
 # MCP server setup
 async def main():
-    bridge = await start_transport()
+    bridge = await start_bridge()
 
     # Create the MCP server
     server = Server("yandex-wiki-mcp")
@@ -102,7 +78,7 @@ async def main():
                 description="Search Yandex Wiki for articles matching a query. Returns a list of pages with metadata. "
                 "Use cluster to scope the search to a specific page subtree (a page slug/path), and order_by "
                 "'modified_date' to prefer recently updated documents. "
-                "Requires the browser-extension worker (or WIKI_TRANSPORT=playwright).",
+                "Requires the browser-extension worker connected to the bridge; check wiki_worker_status if it fails.",
                 inputSchema={
                     "type": "object",
                     "properties": {
@@ -297,10 +273,7 @@ async def main():
                 return [types.TextContent(type="text", text=section)]
 
             elif name == "wiki_worker_status":
-                if transport_mode() == "worker":
-                    status = get_bridge().status()
-                else:
-                    status = {"transport": "playwright", "connected": headers is not None}
+                status = get_bridge().status()
                 return [
                     types.TextContent(
                         type="text",
@@ -331,8 +304,7 @@ async def main():
                 ),
             )
     finally:
-        if bridge is not None:
-            await bridge.stop()
+        await bridge.stop()
 
 
 if __name__ == "__main__":
