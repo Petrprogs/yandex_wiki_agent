@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF6A3D"/>
+      <stop offset="1" stop-color="#E8321E"/>
+    </linearGradient>
+  </defs>
+
+  <!-- background -->
+  <rect x="8" y="8" width="496" height="496" rx="108" fill="url(#bg)"/>
+
+  <!-- wiki page -->
+  <g>
+    <rect x="104" y="76" width="252" height="360" rx="26" fill="#FFFFFF"/>
+    <!-- folded corner -->
+    <path d="M356 76 L310 122 L356 122 Z" fill="#D8DEEA"/>
+    <path d="M356 76 L356 122 L310 122 Z" fill="#EEF1F7"/>
+    <!-- heading line -->
+    <rect x="136" y="116" width="118" height="26" rx="13" fill="#E8321E"/>
+    <!-- text lines -->
+    <rect x="136" y="172" width="188" height="22" rx="11" fill="#9AA3B5"/>
+    <rect x="136" y="212" width="188" height="22" rx="11" fill="#B7BECC"/>
+    <rect x="136" y="252" width="150" height="22" rx="11" fill="#9AA3B5"/>
+    <rect x="136" y="292" width="188" height="22" rx="11" fill="#B7BECC"/>
+    <rect x="136" y="332" width="128" height="22" rx="11" fill="#9AA3B5"/>
+  </g>
+
+  <!-- magnifier (the agent searching the wiki) -->
+  <g>
+    <line x1="392" y1="384" x2="458" y2="450" stroke="#FFFFFF" stroke-width="44" stroke-linecap="round"/>
+    <circle cx="322" cy="314" r="96" fill="#E8321E" fill-opacity="0.45"/>
+    <circle cx="322" cy="314" r="96" fill="none" stroke="#FFFFFF" stroke-width="36"/>
+  </g>
+</svg>
