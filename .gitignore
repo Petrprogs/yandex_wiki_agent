@@ -11,3 +11,4 @@ dist/
 *.xpi
 amo.env
 .env**.zip
+.amo-upload-uuid
